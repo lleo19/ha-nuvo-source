@@ -2,11 +2,10 @@
 from __future__ import annotations
 
 import voluptuous as vol
-
 from homeassistant.config_entries import ConfigFlow
 from homeassistant.helpers import selector
 
-from .const import DOMAIN, CONF_PROFILES, PROFILES
+from .const import CONF_PROFILES, DOMAIN, PROFILES
 
 
 class FakeTargetsConfigFlow(ConfigFlow, domain=DOMAIN):

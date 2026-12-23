@@ -13,11 +13,13 @@ import logging
 from homeassistant.core import HomeAssistant
 
 from . import const
-from .const import (
-    CONF_SOURCE_NUMBER, CONF_SOURCE_NAME, CONF_TARGET_PLAYER,
-)
-from .nna_protocol import NNAProtocol, NNAEvent
 from .bridge import NuvoBridge
+from .const import (
+    CONF_SOURCE_NAME,
+    CONF_SOURCE_NUMBER,
+    CONF_TARGET_PLAYER,
+)
+from .nna_protocol import NNAEvent, NNAProtocol
 from .sensor import NuvoStatus
 
 _LOGGER = logging.getLogger(__name__)

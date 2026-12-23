@@ -3,10 +3,10 @@
 DOMAIN = "nuvo_source"
 
 CONF_SERIAL_PORT = "serial_port"          # port URL: /dev/ttyUSB* or socket://host:port
-CONF_SOURCES = "sources"                  # list of {source_number, source_name, target_player}
+CONF_SOURCES = "sources"                  # [{source_number, name, target_player}]
 CONF_SOURCE_NUMBER = "source_number"      # 1-6, must be unique per NNA link
 CONF_SOURCE_NAME = "source_name"           # max 16 chars (spec §3.7)
-CONF_TARGET_PLAYER = "target_player"      # the SlimDevices/LMS media_player entity_id
+CONF_TARGET_PLAYER = "target_player"      # the target media_player entity_id
 CONF_ZONE_HINT = "zone_hint"               # optional: preferred zone (1-20)
 
 # Serial params (from spec §2.0) [1]

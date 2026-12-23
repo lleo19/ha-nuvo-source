@@ -7,20 +7,24 @@ import logging
 import time
 from collections.abc import Callable
 
-from homeassistant.core import HomeAssistant, Event
+from homeassistant.components.media_player import DOMAIN as MP_DOMAIN
+from homeassistant.components.media_player import MediaPlayerState
+from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
-from homeassistant.components.media_player import (
-    MediaPlayerState, DOMAIN as MP_DOMAIN,
-)
 
-from .const import (
-    BTN_OK, BTN_PLAYPAUSE, BTN_PREV, BTN_NEXT,
-    MODE_PLAYING, MODE_PAUSED, MODE_IDLE,
-)
-from . import const
 from . import capabilities as caps_mod
-from .nna_protocol import NNAProtocol, NNAEvent
+from . import const
+from .const import (
+    BTN_NEXT,
+    BTN_OK,
+    BTN_PLAYPAUSE,
+    BTN_PREV,
+    MODE_IDLE,
+    MODE_PAUSED,
+    MODE_PLAYING,
+)
+from .nna_protocol import NNAEvent, NNAProtocol
 
 _LOGGER = logging.getLogger(__name__)
 

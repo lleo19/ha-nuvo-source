@@ -34,8 +34,8 @@ from homeassistant.components.media_player import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_PROFILES
 from . import register_entity
+from .const import CONF_PROFILES
 
 _LOGGER = logging.getLogger(__name__)
 

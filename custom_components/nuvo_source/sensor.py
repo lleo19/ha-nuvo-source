@@ -116,7 +116,6 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities,
 ) -> None:
-    from .coordinator import LinkCoordinator
     status: NuvoStatus = hass.data[DOMAIN][entry.entry_id].status
     async_add_entities([
         NuvoConnectionSensor(entry, status),

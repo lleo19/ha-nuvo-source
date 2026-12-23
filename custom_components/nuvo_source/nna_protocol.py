@@ -11,15 +11,18 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Callable, Awaitable
 
 import serialx
 
 from .const import (
-    BAUD_RATE, CMD_END, RSP_END, ERROR_RESPONSE,
-    NNA_PING, NNA_RESTART, NNA_FWUPDATE,
-    BTN_OK, BTN_PLAYPAUSE, BTN_PREV, BTN_NEXT,
+    BAUD_RATE,
+    CMD_END,
+    ERROR_RESPONSE,
+    NNA_FWUPDATE,
+    NNA_PING,
+    NNA_RESTART,
 )
 
 _LOGGER = logging.getLogger(__name__)

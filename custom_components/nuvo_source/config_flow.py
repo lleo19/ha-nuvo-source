@@ -12,15 +12,18 @@ import logging
 import re
 
 import voluptuous as vol
-
-from homeassistant.config_entries import ConfigFlow, ConfigEntry, OptionsFlow
-from homeassistant.data_entry_flow import FlowResult
 from homeassistant.components.media_player import DOMAIN as MP_DOMAIN
+from homeassistant.config_entries import ConfigEntry, ConfigFlow, OptionsFlow
+from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import selector
 
 from .const import (
-    DOMAIN, CONF_SERIAL_PORT, CONF_SOURCES,
-    CONF_SOURCE_NUMBER, CONF_SOURCE_NAME, CONF_TARGET_PLAYER,
+    CONF_SERIAL_PORT,
+    CONF_SOURCE_NAME,
+    CONF_SOURCE_NUMBER,
+    CONF_SOURCES,
+    CONF_TARGET_PLAYER,
+    DOMAIN,
 )
 
 _LOGGER = logging.getLogger(__name__)

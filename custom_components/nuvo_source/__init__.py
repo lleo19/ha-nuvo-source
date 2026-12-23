@@ -4,7 +4,6 @@ from __future__ import annotations
 import logging
 
 import voluptuous as vol
-
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -12,8 +11,12 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
 
 from .const import (
-    DOMAIN, CONF_SERIAL_PORT, CONF_SOURCES,
-    CONF_SOURCE_NUMBER, CONF_SOURCE_NAME, CONF_TARGET_PLAYER,
+    CONF_SERIAL_PORT,
+    CONF_SOURCE_NAME,
+    CONF_SOURCE_NUMBER,
+    CONF_SOURCES,
+    CONF_TARGET_PLAYER,
+    DOMAIN,
 )
 from .coordinator import LinkCoordinator
 from .sensor import NuvoStatus

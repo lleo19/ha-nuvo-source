@@ -11,13 +11,15 @@ from __future__ import annotations
 import logging
 
 import voluptuous as vol
-
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import config_validation as cv
 
 from .const import (
-    DOMAIN, CONF_PROFILES, PROFILES, SERVICE_SIMULATE, SERVICE_SNAPSHOT,
+    DOMAIN,
+    PROFILES,
+    SERVICE_SIMULATE,
+    SERVICE_SNAPSHOT,
 )
 
 _LOGGER = logging.getLogger(__name__)
