@@ -1,0 +1,45 @@
+simulate:
+  name: Simulate fake target
+  description: Drive a fake target profile's state (M2 test harness).
+  fields:
+    profile:
+      required: true
+      selector:
+        select:
+          options:
+            - cast
+            - spotify
+            - unavailable
+    mode:
+      selector:
+        select:
+          options:
+            - idle
+            - playing
+            - paused
+            - unavailable
+    app:
+      selector:
+        text:
+      example: YouTube
+    volume_fixed:
+      selector:
+        boolean:
+    queue_next:
+      selector:
+        boolean:
+    seek:
+      selector:
+        boolean:
+    title:
+      selector:
+        text:
+    artist:
+      selector:
+        text:
+    album:
+      selector:
+        text:
+snapshot:
+  name: Snapshot
+  description: Log the current state, supported features and attributes of every loaded fake entity.

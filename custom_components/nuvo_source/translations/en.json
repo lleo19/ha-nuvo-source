@@ -1,0 +1,69 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Nuvo NuvoNet Source Bridge",
+        "data": {
+          "serial_port": "Port URL"
+        },
+        "data_description": {
+          "serial_port": "Local serial device (e.g. /dev/ttyUSB0) or network URL (e.g. socket://host:port via ser2net)"
+        }
+      },
+      "sources": {
+        "title": "Add source",
+        "data": {
+          "source_number": "Source number",
+          "source_name": "Source name",
+          "target_player": "Target media player",
+          "add_another": "Add another source after this one"
+        },
+        "data_description": {
+          "source_number": "Nuvo source number for this bridge (1-6). Must be unique within this entry.",
+          "source_name": "Name shown for this source on Nuvo keypads (max 16 characters)",
+          "target_player": "Home Assistant media_player whose metadata is shown on Nuvo keypads and which receives button commands",
+          "add_another": "Tick to add another source number (each can target a different media player)"
+        }
+      }
+    },
+    "error": {
+      "invalid_port": "Enter a valid port: a local device path (/dev/...) or a network URL (socket://host:port)",
+      "port_in_use": "Another nuvo_source entry already uses this port",
+      "duplicate_source_number": "This source number is already used in this entry",
+      "required": "This field is required"
+    },
+    "abort": {
+      "single_instance_allowed": "Only one instance is allowed."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Edit sources",
+        "data": {
+          "action": "Action"
+        },
+        "data_description": {
+          "action": "Pick a source to edit, add or remove sources, or select Done to apply"
+        }
+      },
+      "source": {
+        "title": "Source",
+        "data": {
+          "source_number": "Source number",
+          "source_name": "Source name",
+          "target_player": "Target media player"
+        },
+        "data_description": {
+          "source_number": "Nuvo source number (1-6). Must be unique within this entry.",
+          "source_name": "Name shown for this source on Nuvo keypads (max 16 characters)",
+          "target_player": "Home Assistant media_player whose metadata is shown on Nuvo keypads and which receives button commands"
+        }
+      }
+    },
+    "error": {
+      "duplicate_source_number": "This source number is already used in this entry",
+      "required": "This field is required"
+    }
+  }
+}

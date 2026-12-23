@@ -1,0 +1,16 @@
+{
+  "domain": "nuvo_source",
+  "name": "Nuvo NuvoNet Source Bridge",
+  "documentation": "https://github.com/lleo19/hacs-nuvo-source/blob/main/README.md",
+  "issue_tracker": "https://github.com/lleo19/hacs-nuvo-source/issues",
+  "codeowners": ["@lleo19"],
+  "config_flow": true,
+  "dependencies": [],
+  "quality_scale": "custom",
+  "requirements": [
+    "serialx>=1.7.0"
+  ],
+  "version": "0.2.0",
+  "iot_class": "local_push",
+  "loggers": ["custom_components.nuvo_source"]
+}

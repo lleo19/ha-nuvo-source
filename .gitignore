@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+# private planning docs live here but are not part of the public repo
+plan/

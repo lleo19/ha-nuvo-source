@@ -1,0 +1,27 @@
+send_zone_message:
+  name: Send zone message
+  description: >
+    Send a text message to a Nuvo zone (or all zones on a source) via the
+    NuvoNet Adapter.
+  fields:
+    zone:
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 20
+          mode: box
+    message:
+      required: true
+      selector:
+        text:
+    importance:
+      required: false
+      default: info
+      selector:
+        select:
+          options:
+            - info
+            - warning
+            - error
+            - flash
