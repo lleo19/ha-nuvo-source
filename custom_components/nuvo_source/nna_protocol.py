@@ -330,10 +330,13 @@ class NNAProtocol:
         async with self._write_lock:
             if self._writer is None:
                 raise serialx.SerialException("NNA not connected")
-            # errors="replace": track titles/metadata may contain characters
-            # outside latin-1 (the protocol encoding); degrade to '?' rather
-            # than crashing the send
-            data = (command + CMD_END).encode("latin-1", errors="replace")
+            # Branch cp1250: Central+Eastern European encoding instead of the
+            # spec's latin-1. The NNA firmware decodes as latin-1, so Hungarian
+            # ő/ű (CP1250 bytes F5/FB) render as õ/û — visible, one diacritic
+            # short (user-confirmed on hardware 2026-12-23). Trade-off: 47
+            # Western latin-1 letters (ñ à ð þ ÿ…) are unencodable in cp1250
+            # and degrade to '?'. errors="replace" keeps the send crash-free.
+            data = (command + CMD_END).encode("cp1250", errors="replace")
             self._writer.write(data)
             await self._writer.drain()
             _LOGGER.debug("→ %s", command)
