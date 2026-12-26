@@ -1,6 +1,6 @@
 # Nuvo NuvoNet Source Bridge
 
-A Home Assistant custom integration that connects **Nuvo Grand Concerto and Essentia G**
+A Home Assistant custom integration that connects **Nuvo Grand Concerto / Essentia E6G**
 whole-home audio systems equipped with a NuvoNet adapter (NV-NNA or NV-MP) to third-party
 Home Assistant media players, to share media metadata and bridge keypad buttons presses and menus.
 
@@ -9,7 +9,7 @@ seamlessly integrate the keypads with third-party media players. They expose a s
 and use the "Source Communication Protocol" to translate between the NuvoNet proprietary RS-485 bus
 and RS-232 serial port.
 
-The **NuVo Grand Concerto – Essentia E6G** whole-home audio system can be integrated
+The **NuVo Grand Concerto / Essentia E6G** whole-home audio systems can be integrated
 into Home Assistant using the **Nuvo multi-zone amplifier (serial)**, an excellent
 custom integration created by Sprocket-9, also available in HACS/Marketplace. 
 The **Nuvo NuvoNet Source Bridge** custom integration in most cases is used along the component created 
@@ -23,6 +23,8 @@ The serial port of the NuvoNet adapter must connected to Home Assistant directly
 software or hardware device.
 
 ## How it works
+The **Nuvo NuvoNet Source Bridge** is a stateless bridge which listens to messages and updates on the NuvoNet bus
+and to the subscribed Home Assistant media_player device and translates two-way between these.
 
 ```
 Nuvo Grand Concerto keypad <──NuvoNet protocol──> NNA adapter <──serial──> Home Assistant
@@ -53,12 +55,17 @@ keypad display <─────────── DISPINFO / DISPLINES <──�
   browsing, shuffle/repeat cycling
 - **Brand-agnostic targets:** capability detection is attribute-based, so any
   `media_player` works; Chromecast- and Spotify-shaped entities have been
-  contract-verified against HA core integration sources
+  verified against HA core integration sources
 - **Zone messages:** `nuvo_source.send_zone_message` service for text banners
   on keypads (info / warning / error / flash)
 - **Diagnostics sensors:** connection status and NNA firmware version per entry
 - **Options flow:** re-point sources at different players (e.g. after a hardware
   replacement) from the UI — no delete/re-add, no storage surgery
+
+The Nuvo NuvoNet Source Bridge **does NOT**:
+   - Control zones, volume, or mute (this is done by component from sprocket-9)
+   - Create a new MediaPlayer entity (the linked media_player device already exists in Home Assistant)
+   - Implement an audio output
 
 ## Installation
 
@@ -90,6 +97,7 @@ NNA restart.
 ## Services
 
 ### `nuvo_source.send_zone_message`
+(note: this functionality also exists in the component created by sprocket-9)
 
 Send a text message to a Nuvo zone (or all zones) on a source:
 
@@ -111,7 +119,7 @@ data:
 
 ## Sensors
 
-Each config entry exposes two diagnostic sensors: **connection** (online /
+The config entry exposes two diagnostic sensors: **connection** (online /
 offline, with auto-reconnect) and **NNA firmware version**.
 
 ## Known limitations
