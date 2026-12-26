@@ -128,6 +128,8 @@ offline, with auto-reconnect) and **NNA firmware version**.
   capability guards).
 
 ## Development & testing
+Development of this custom component for Home Assistant was orchestrated by using
+**OpenCode**, an open-source coding agent, backed with a local open-source LLM.
 
 The `tools/` directory contains hardware-free test aids:
 
