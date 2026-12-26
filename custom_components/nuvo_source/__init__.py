@@ -12,10 +12,8 @@ from homeassistant.helpers import config_validation as cv
 
 from .const import (
     CONF_SERIAL_PORT,
-    CONF_SOURCE_NAME,
     CONF_SOURCE_NUMBER,
     CONF_SOURCES,
-    CONF_TARGET_PLAYER,
     DOMAIN,
 )
 from .coordinator import LinkCoordinator
@@ -37,54 +35,17 @@ SERVICE_ZONE_MESSAGE_SCHEMA = vol.Schema({
 
 
 def _entry_sources(entry: ConfigEntry) -> list[dict]:
-    """Extract the multisource list from an entry (VERSION 2).
+    """Extract the multisource list from an entry.
 
     Source of truth: `entry.options` (written by the options flow, plan
     §24) takes precedence over `entry.data` (written by the config flow).
-    Tolerates legacy VERSION-1 entries (single source at top level) so an
-    upgrade doesn't brick a running rig.
     """
     sources = entry.options.get(CONF_SOURCES) or entry.data.get(CONF_SOURCES)
-    if sources:
-        return list(sources)
-    # Legacy single-source format
-    if entry.data.get(CONF_SOURCE_NUMBER) is not None:
-        _LOGGER.warning(
-            "Entry %s still uses the legacy single-source format; "
-            "wrapping it as a one-source list.",
-            entry.entry_id,
+    if not sources:
+        raise ConfigEntryNotReady(
+            "Config entry has no sources configured; remove and re-add it"
         )
-        return [{
-            CONF_SOURCE_NUMBER: entry.data[CONF_SOURCE_NUMBER],
-            CONF_SOURCE_NAME: entry.data.get(CONF_SOURCE_NAME, "Home Assistant"),
-            CONF_TARGET_PLAYER: entry.data[CONF_TARGET_PLAYER],
-        }]
-    raise ConfigEntryNotReady(
-        "Config entry has no sources configured; remove and re-add it"
-    )
-
-
-async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Migrate entry versions (HA calls this when entry.version < flow VERSION).
-
-    VERSION 1 → 2: wrap the legacy single-source top-level keys into the
-    multisource `sources` list (plan §18.1). Transparent — the rig keeps
-    running across the upgrade.
-    """
-    if entry.version == 1:
-        new_data = {
-            CONF_SERIAL_PORT: entry.data[CONF_SERIAL_PORT],
-            CONF_SOURCES: [{
-                CONF_SOURCE_NUMBER: entry.data[CONF_SOURCE_NUMBER],
-                CONF_SOURCE_NAME: entry.data.get(
-                    CONF_SOURCE_NAME, "Home Assistant"
-                ),
-                CONF_TARGET_PLAYER: entry.data[CONF_TARGET_PLAYER],
-            }],
-        }
-        hass.config_entries.async_update_entry(entry, data=new_data, version=2)
-        _LOGGER.info("Migrated entry %s to VERSION 2 (multisource)", entry.title)
-    return True
+    return list(sources)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

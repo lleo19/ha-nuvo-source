@@ -14,7 +14,6 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
 
 from . import capabilities as caps_mod
-from . import const
 from .const import (
     BTN_NEXT,
     BTN_OK,
@@ -24,7 +23,20 @@ from .const import (
     MODE_PAUSED,
     MODE_PLAYING,
 )
-from .nna_protocol import NNAEvent, NNAProtocol
+from .nna_protocol import (
+    NNAEvent,
+    NNAProtocol,
+    cmd_dispinfo,
+    cmd_displines,
+    cmd_smenu,
+    cmd_smenuitem,
+    cmd_sname,
+    cmd_sfavitem,
+    cmd_sfavorites,
+    cmd_zone_menu,
+    cmd_zone_menuitem,
+    cmd_zone_msg,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -33,6 +45,10 @@ ITEM_QUEUE = 1
 ITEM_SHUFFLE = 2
 ITEM_REPEAT = 3
 ITEM_PLAYLISTS = 4
+
+# Transport button code → media_player service
+TRANSPORT_SVC = {BTN_PREV: "media_previous_track",
+                  BTN_NEXT: "media_next_track"}
 
 # Zone-menu IDs we assign to submenus (0 = exit, 0xFFFFFFFF = top level)
 MENU_QUEUE = 1
@@ -48,6 +64,9 @@ MENU_PARENT = {MENU_QUEUE: MENU_TOP, MENU_PLAYLISTS: MENU_TOP}
 LMS_STATUS_TAGS = "acdIKlNorTuxQ"
 
 REPEAT_CYCLE = ("off", "all", "one")
+
+LMS_QUERY_TIMEOUT = 2.0        # s to wait for an LMS query_result change
+FAVORITES_WAIT_TIMEOUT = 180   # s to wait for the target entity to appear
 
 # On-screen feedback messages (spec §3.12 MSG) after top-level menu actions
 SHUFFLE_MSG = "Shuffling songs..."
@@ -102,6 +121,19 @@ class NuvoBridge:
         # signature changes, the source menu is re-declared live.
         self._caps = caps_mod.resolve(hass, self._target, self._target_platform)
         self._caps_sig = self._caps.signature()
+        # NNA event dispatch table (event type → handler)
+        self._event_handlers: dict[str, Callable] = {
+            "button": self._handle_button,
+            "menu_req": self._handle_menu_request,
+            "menu_active": self._handle_menu_active,
+            "favorite": self._handle_favorite,
+            "ok": self._handle_ack,
+        }
+        # Fresh-content fetchers for zone submenus (menuid → fetcher)
+        self._menu_fetchers: dict[int, Callable] = {
+            MENU_QUEUE: self._fetch_queue_snapshot,
+            MENU_PLAYLISTS: self._fetch_playlists_snapshot,
+        }
 
     def _top_menu_items(self) -> list[tuple[int, str]]:
         """Top-level menu items the target player actually supports.
@@ -164,34 +196,29 @@ class NuvoBridge:
         bridge's source number; ping/restart/version are link-level and
         handled by the coordinator)."""
 
-        if event.type == "button":
-            await self._handle_button(event)
+        handler = self._event_handlers.get(event.type)
+        if handler is None:
+            _LOGGER.debug("Ignoring NNA event type %r: %s", event.type, event.raw)
+            return
+        await handler(event)
 
-        elif event.type == "menu_req":
-            await self._handle_menu_request(event)
+    async def _handle_menu_active(self, event: NNAEvent) -> None:
+        """Invalidate this zone's cached menu snapshots when the pad
+        leaves its menu, so the next open fetches fresh LMS content
+        (otherwise snapshots went stale for the whole HA session)."""
+        if not event.data.get("exit"):
+            return  # menu kept alive; nothing to do
+        zone = event.zone
+        stale = [k for k in self._menus if zone is None or k[0] == zone]
+        for key in stale:
+            del self._menus[key]
+        _LOGGER.debug(
+            "Control pad exited menu; invalidated %d cached menu snapshot(s)",
+            len(stale),
+        )
 
-        elif event.type == "favorite":
-            await self._handle_favorite(event)
-
-        elif event.type == "menu_active":
-            if event.data.get("exit"):
-                # The pad left its menu: invalidate this zone's cached menu
-                # snapshots so the next menu open fetches fresh queue/
-                # playlist content from LMS (otherwise snapshots cached the
-                # first time they were fetched and went stale for the whole
-                # HA session).
-                zone = event.zone
-                stale = [k for k in self._menus if zone is None or k[0] == zone]
-                for key in stale:
-                    del self._menus[key]
-                _LOGGER.debug(
-                    "Control pad exited menu; invalidated %d cached menu snapshot(s)",
-                    len(stale),
-                )
-            # else: keep menu alive (no action needed)
-
-        elif event.type == "ok":
-            _LOGGER.debug("NNA ack: #OK")
+    async def _handle_ack(self, event: NNAEvent) -> None:
+        _LOGGER.debug("NNA ack: #OK")
 
     async def _handle_button(self, event: NNAEvent) -> None:
         """Translate a Nuvo keypad button press into an HA service call."""
@@ -217,48 +244,13 @@ class NuvoBridge:
         self._last_btn_sig = sig
         self._last_btn_time = now
 
-        if event.source is not None and event.source != self._s:
-            # Defensive: the coordinator routes by source number, so this
-            # should be unreachable.
-            _LOGGER.warning(
-                "Button event for source %d reached bridge of source %d",
-                event.source, self._s,
-            )
-            return
-
         _LOGGER.info(
             "Button %s (zone %d) → %s", btn, zone, self._target
         )
 
-        if btn == BTN_PLAYPAUSE:
-            # Toggle: check current state to decide play vs pause
-            state = self._hass.states.get(self._target)
-            if state and state.state == MediaPlayerState.PLAYING:
-                svc = "media_pause"
-            else:
-                svc = "media_play"
-            await self._hass.services.async_call(
-                MP_DOMAIN, svc,
-                {"entity_id": self._target},
-                blocking=False,
-            )
-
-        elif btn == BTN_PREV:
-            await self._hass.services.async_call(
-                MP_DOMAIN, "media_previous_track",
-                {"entity_id": self._target}, blocking=False,
-            )
-
-        elif btn == BTN_NEXT:
-            await self._hass.services.async_call(
-                MP_DOMAIN, "media_next_track",
-                {"entity_id": self._target}, blocking=False,
-            )
-
-        elif btn == BTN_OK:
-            # OK button: if in a menu context, select the highlighted item
-            # The menuid/itemid/itemindex from the event tell us what
-            # was selected [1]. Map to an HA action (queue jump, toggle, ...)
+        if btn == BTN_OK:
+            # OK button: select the highlighted menu item; the
+            # menuid/itemid/itemindex from the event say which [1].
             menuid = event.data.get("menuid", 0)
             itemid = event.data.get("itemid", 0)
             itemindex = event.data.get("itemindex", 0)
@@ -266,6 +258,23 @@ class NuvoBridge:
                 "OK: menu=%d item=%d index=%d", menuid, itemid, itemindex
             )
             await self._handle_menu_selection(menuid, itemid, itemindex, zone)
+            return
+
+        # Transport buttons → media_player service. Play/pause toggles
+        # based on the current player state; prev/next are fixed.
+        if btn == BTN_PLAYPAUSE:
+            state = self._hass.states.get(self._target)
+            svc = ("media_pause"
+                   if state and state.state == MediaPlayerState.PLAYING
+                   else "media_play")
+        else:
+            svc = TRANSPORT_SVC.get(btn)
+        if svc is None:
+            _LOGGER.warning("Unknown button code %s", btn)
+            return
+        await self._hass.services.async_call(
+            MP_DOMAIN, svc, {"entity_id": self._target}, blocking=False,
+        )
 
     # ── HA → NNA: watch media player state/metadata ─────────
     async def _on_player_state_change(
@@ -302,32 +311,43 @@ class NuvoBridge:
         self._last_state = state_str
         self._last_metadata = self._metadata_sig(attributes)
 
-        # ── Build DISPINFO ──
-        mode = self._map_mode(state_str)
-        duration = (attributes.get("media_duration") or 0) * 10  # → 10ths [1]
         # Position: 0 on a new track (resets the pad's elapsed counter);
         # 0xFFFFFFFF = keep/ignore otherwise [1]
-        position = 0 if new_track else 0xFFFFFFFF
-
-        # ── Build DISPLINES ──
-        title = attributes.get("media_title") or ""
-        artist = attributes.get("media_artist") or ""
-        album = attributes.get("media_album_name") or ""
-        track_no = attributes.get("media_track") or self._track_position(attributes)
-
-        s1 = f"{track_no}" if track_no else " "
-        s2 = artist or album or title or " "
-        s3 = album or " "
-        s4 = title or " "
-
-        await self._protocol.send_batch([
-            const.cmd_dispinfo(self._s, duration, position, mode),
-            const.cmd_displines(self._s, 2, 2, 1, s1, s2, s3, s4),
-        ])
+        await self._protocol.send_batch(
+            self._display_cmds(state_str, attributes,
+                               0 if new_track else 0xFFFFFFFF)
+        )
         _LOGGER.debug(
             "Pushed metadata to NNA: state=%s album=%r artist=%r title=%r",
-            state_str, album, artist, title,
+            state_str,
+            attributes.get("media_album_name"), attributes.get("media_artist"),
+            attributes.get("media_title"),
         )
+
+    def _display_cmds(self, state_str: str | None, attrs: dict,
+                      position: int) -> list[str]:
+        """Build the DISPINFO + DISPLINES pair for one player snapshot.
+
+        `position`: 0 resets the pad's elapsed counter (new track),
+        0xFFFFFFFF = keep/ignore [1]. Shared by state-change push and
+        identify() so both render the pad identically.
+        """
+        mode = self._map_mode(state_str)
+        duration = (attrs.get("media_duration") or 0) * 10  # → 10ths [1]
+        title = attrs.get("media_title") or ""
+        artist = attrs.get("media_artist") or ""
+        album = attrs.get("media_album_name") or ""
+        track_no = attrs.get("media_track") or self._track_position(attrs)
+        return [
+            cmd_dispinfo(self._s, duration, position, mode),
+            cmd_displines(
+                self._s, 2, 2, 1,
+                f"{track_no}" if track_no else " ",
+                artist or album or title or " ",
+                album or " ",
+                title or " ",
+            ),
+        ]
 
     def _map_mode(self, state_str: str | None) -> int:
         if state_str == MediaPlayerState.PLAYING:
@@ -402,34 +422,23 @@ class NuvoBridge:
         state = self._hass.states.get(self._target)
         attrs = state.attributes if state else {}
 
-        title = attrs.get("media_title") or ""
-        artist = attrs.get("media_artist") or ""
-        album = attrs.get("media_album_name") or ""
-        track_no = attrs.get("media_track") or self._track_position(attrs)
-        duration = (attrs.get("media_duration") or 0) * 10
-        mode = self._map_mode(state.state if state else None)
-
         # Adaptive top-level menu: only items the target player supports
         # (plan §20.2). Empty → declare a zero-item menu, not a dead one.
         menu_items = self._top_menu_items()
 
         cmds = [
             # 1. Source name (max 16 chars) [1]
-            const.cmd_sname(s, name),
+            cmd_sname(s, name),
 
             # 2. Top-level menu items (max 10) [1]
-            const.cmd_smenu(s, len(menu_items)),
-            *[const.cmd_smenuitem(s, item_id, 1, 0, label)
+            cmd_smenu(s, len(menu_items)),
+            *[cmd_smenuitem(s, item_id, 1, 0, label)
               for item_id, label in menu_items],
 
-            # 3. Initial track status [1]
-            const.cmd_dispinfo(s, duration, 0xFFFFFFFF, mode),
-
-            # 4. Initial metadata display [1]
-            const.cmd_displines(s, 2, 2, 1,
-                                track_no or " ", artist or " ",
-                                album or " ", title or " "),
-
+            # 3. Initial track status + metadata display [1]
+            *self._display_cmds(
+                state.state if state else None, attrs, 0xFFFFFFFF
+            ),
         ]
 
         await self._protocol.send_batch(cmds)
@@ -462,8 +471,8 @@ class NuvoBridge:
             favs = await self._fetch_favorites_snapshot()
         self._fav_count = len(favs)
         self._favorites = favs
-        cmds = [const.cmd_sfavorites(self._s, len(favs), *[0] * 6)]
-        cmds += [const.cmd_sfavitem(self._s, f["id"], 1, 0, f["name"])
+        cmds = [cmd_sfavorites(self._s, len(favs), *[0] * 6)]
+        cmds += [cmd_sfavitem(self._s, f["id"], 1, 0, f["name"])
                  for f in favs]
         await self._protocol.send_batch(cmds)
         if favs:
@@ -471,25 +480,49 @@ class NuvoBridge:
         return len(favs)
 
     def _schedule_favorites_refresh(self) -> None:
-        """Retry the favorite declaration once, after HA startup settles."""
+        """Retry the favorite declaration once the target entity appears."""
         if self._fav_refresh_task is not None:
             return
-
-        async def _wait_and_declare() -> None:
-            for _ in range(180):  # up to 3 minutes
-                if self._hass.states.get(self._target) is not None:
-                    await asyncio.sleep(5)  # let the entity settle
-                    await self._declare_favorites()
-                    return
-                await asyncio.sleep(1)
-            _LOGGER.warning(
-                "Target player %s never appeared; no favorites declared",
-                self._target,
-            )
-
         self._fav_refresh_task = self._hass.async_create_background_task(
-            _wait_and_declare(), name="nuvo_source_favorites",
+            self._wait_for_target_then_declare(),
+            name="nuvo_source_favorites",
         )
+
+    async def _wait_target_event(self, timeout: float,
+                                  match: Callable) -> bool:
+        """True if a target state change matching `match(new_state)`
+        arrives within `timeout` (event-driven; replaces sleep-polling)."""
+        arrived: asyncio.Future = asyncio.get_running_loop().create_future()
+
+        def _watch(event) -> None:
+            if not arrived.done() and match(event.data.get("new_state")):
+                arrived.set_result(None)
+
+        unsub = async_track_state_change_event(
+            self._hass, [self._target], _watch
+        )
+        try:
+            await asyncio.wait_for(arrived, timeout=timeout)
+            return True
+        except asyncio.TimeoutError:
+            return False
+        finally:
+            unsub()
+
+    async def _wait_for_target_then_declare(self) -> None:
+        """Wait (event-driven) for the target player to appear, then
+        declare favorites."""
+        if self._hass.states.get(self._target) is None:
+            if not await self._wait_target_event(
+                FAVORITES_WAIT_TIMEOUT, lambda st: st is not None
+            ):
+                _LOGGER.warning(
+                    "Target player %s never appeared; no favorites declared",
+                    self._target,
+                )
+                return
+        await asyncio.sleep(5)  # let the entity settle
+        await self._declare_favorites()
 
     # ── Menu handling ────────────────────────────────────────
     async def _handle_menu_request(self, event: NNAEvent) -> None:
@@ -515,13 +548,12 @@ class NuvoBridge:
             )
             return
 
-        if menuid in (MENU_QUEUE, MENU_PLAYLISTS):
+        fetcher = self._menu_fetchers.get(menuid)
+        if fetcher is not None:
             snap = self._menus.get((zone, menuid))
             if snap is None:
                 # No snapshot (e.g. menu re-opened after reload): rebuild
-                snap = (await self._fetch_queue_snapshot()
-                        if menuid == MENU_QUEUE
-                        else await self._fetch_playlists_snapshot())
+                snap = await fetcher()
                 if zone is not None:
                     self._menus[(zone, menuid)] = snap
             await self._respond_menu_block(
@@ -551,7 +583,7 @@ class NuvoBridge:
             _LOGGER.info("Back from top-level menu → exit menu (zone %s)", zone)
             if zone is not None:
                 await self._protocol.send(
-                    const.cmd_zone_menu(self._s, zone, 0, 0, 0, 0, 0, 0, 0, "")
+                    cmd_zone_menu(self._s, zone, 0, 0, 0, 0, 0, 0, 0, "")
                 )
             return
         parent = MENU_PARENT.get(menuid)
@@ -581,7 +613,7 @@ class NuvoBridge:
             # menu on screen until its own ~30 s inactivity timeout (verified
             # on hardware for queue, shuffle and repeat selections).
             if itemid == ITEM_QUEUE:
-                await self._open_queue_menu(zone)
+                await self._open_menu(zone, MENU_QUEUE)
             elif itemid == ITEM_SHUFFLE:
                 await self._exit_zone_menu(zone)
                 ok = await self._toggle_shuffle()
@@ -593,7 +625,7 @@ class NuvoBridge:
                 if mode:
                     await self._send_msg(zone, REPEAT_MSGS.get(mode, ""))
             elif itemid == ITEM_PLAYLISTS:
-                await self._open_playlists_menu(zone)
+                await self._open_menu(zone, MENU_PLAYLISTS)
             else:
                 _LOGGER.warning("Unknown top-level menu item %d", itemid)
         elif menuid == MENU_QUEUE:
@@ -613,7 +645,7 @@ class NuvoBridge:
             return
         _LOGGER.debug("Zone %s: forcing menu exit", zone)
         await self._protocol.send(
-            const.cmd_zone_menu(self._s, zone, 0, 0, 0, 0, 0xFFFF, 0, 0, "")
+            cmd_zone_menu(self._s, zone, 0, 0, 0, 0, 0xFFFF, 0, 0, "")
         )
 
     # ── Top-level menu actions ───────────────────────────────
@@ -623,28 +655,37 @@ class NuvoBridge:
             return
         z = 0 if zone is None else zone
         _LOGGER.info("Zone message (zone %s): %r", z, msg)
-        await self._protocol.send(const.cmd_zone_msg(self._s, z, msg))
+        await self._protocol.send(cmd_zone_msg(self._s, z, msg))
 
-    async def _toggle_shuffle(self) -> bool:
-        """Toggle shuffle; True only on a successful service call (§20.2:
-        feedback messages are sent after success, never optimistically)."""
-        state = self._hass.states.get(self._target)
-        current = bool(state.attributes.get("shuffle", False)) if state else False
-        _LOGGER.info("Shuffle: %s -> %s", current, not current)
+    async def _call_mp(self, service: str, data: dict,
+                       cap: str | None = None) -> bool:
+        """Call a media_player service (blocking). On failure, optionally
+        hide the named capability and return False (§20.2 rule 3: feedback
+        messages are sent only after success, never optimistically)."""
         try:
             await self._hass.services.async_call(
-                MP_DOMAIN, "shuffle_set",
-                {"entity_id": self._target, "shuffle": not current},
+                MP_DOMAIN, service,
+                {"entity_id": self._target, **data},
                 blocking=True,
             )
             return True
         except Exception as exc:
             _LOGGER.warning(
-                "shuffle_set failed on %s (%s) — hiding Shuffle menu item",
-                self._target, exc,
+                "%s failed on %s (%s) — hiding %s menu item",
+                service, self._target, exc, cap or service,
             )
-            self._mark_capability("shuffle", False)
+            if cap is not None:
+                self._mark_capability(cap, False)
             return False
+
+    async def _toggle_shuffle(self) -> bool:
+        """Toggle shuffle; True only on a successful service call."""
+        state = self._hass.states.get(self._target)
+        current = bool(state.attributes.get("shuffle", False)) if state else False
+        _LOGGER.info("Shuffle: %s -> %s", current, not current)
+        return await self._call_mp(
+            "shuffle_set", {"shuffle": not current}, cap="shuffle"
+        )
 
     async def _cycle_repeat(self) -> str | None:
         """Cycle the repeat mode; return the new mode name, or None if the
@@ -659,20 +700,9 @@ class NuvoBridge:
             current = "off"
         nxt = REPEAT_CYCLE[(REPEAT_CYCLE.index(current) + 1) % len(REPEAT_CYCLE)]
         _LOGGER.info("Repeat: %s -> %s", current, nxt)
-        try:
-            await self._hass.services.async_call(
-                MP_DOMAIN, "repeat_set",
-                {"entity_id": self._target, "repeat": nxt},
-                blocking=True,
-            )
+        if await self._call_mp("repeat_set", {"repeat": nxt}, cap="repeat"):
             return nxt
-        except Exception as exc:
-            _LOGGER.warning(
-                "repeat_set failed on %s (%s) — hiding Repeat menu item",
-                self._target, exc,
-            )
-            self._mark_capability("repeat", False)
-            return None
+        return None
 
     def _mark_capability(self, name: str, value: bool) -> None:
         """Record a failed capability and re-declare the menu without it
@@ -706,8 +736,8 @@ class NuvoBridge:
         mid-session menu re-declaration; if not, fall back to re-identify.
         """
         items = self._top_menu_items()
-        cmds = [const.cmd_smenu(self._s, len(items))]
-        cmds += [const.cmd_smenuitem(self._s, item_id, 1, 0, label)
+        cmds = [cmd_smenu(self._s, len(items))]
+        cmds += [cmd_smenuitem(self._s, item_id, 1, 0, label)
                  for item_id, label in items]
         try:
             await self._protocol.send_batch(cmds)
@@ -755,33 +785,41 @@ class NuvoBridge:
         """Run squeezebox.call_query and return the query_result attribute.
 
         The integration stores query results in the entity's `query_result`
-        state attribute; the state write is asynchronous, so poll briefly.
+        state attribute; the state write is asynchronous, so wait for the
+        attribute to actually change (event-driven, with a timeout).
         """
         state = self._hass.states.get(self._target)
         before = state.attributes.get("query_result") if state else None
         await self._lms_call("call_query", command, parameters)
-        val = before
-        for _ in range(20):
-            await asyncio.sleep(0.1)
+        if await self._wait_target_event(
+            LMS_QUERY_TIMEOUT,
+            lambda st: st is not None
+            and st.attributes.get("query_result") != before,
+        ):
             state = self._hass.states.get(self._target)
-            val = state.attributes.get("query_result") if state else None
-            if val != before:
+            return state.attributes.get("query_result") if state else None
+        return before
+
+    @staticmethod
+    def _first_loop(res) -> list:
+        """Return the first `*_loop` list value in an LMS query result."""
+        if not isinstance(res, dict):
+            return []
+        for key, val in res.items():
+            if key.endswith("_loop") and isinstance(val, list):
                 return val
-        return val
+        return []
 
     async def _fetch_queue_snapshot(self) -> dict:
         """Snapshot the LMS queue: [(1-based position, title)]."""
         res = await self._lms_query(
             "status", ["0", "999", f"tags:{LMS_STATUS_TAGS}"],
         )
-        items: list[tuple[int, str]] = []
-        loop = res.get("playlist_loop") if isinstance(res, dict) else None
-        if isinstance(loop, list):
-            for i, track in enumerate(loop):
-                if not isinstance(track, dict):
-                    continue
-                title = track.get("title") or track.get("url") or "?"
-                items.append((i + 1, str(title)[:40]))
+        items = [
+            (i + 1, str((track.get("title") or track.get("url") or "?"))[:40])
+            for i, track in enumerate(self._first_loop(res))
+            if isinstance(track, dict)
+        ]
         if not items:
             items = [(0, "(queue empty)")]
         return {"items": items, "desc": "Queue"}
@@ -790,23 +828,15 @@ class NuvoBridge:
         """Snapshot LMS favorites (the OPML mix: streams, playlists, etc).
 
         LMS query: command "favorites", args ["items", count, offset,
-        want_url:1]; the response list lives under the (strange) "loop_loop"
-        key. Entries with isaudio=1 are playable streams; hasitems=1 marks
-        playlist folders.
+        want_url:1]. Entries with isaudio=1 are playable streams;
+        hasitems=1 marks playlist folders.
         """
         res = await self._lms_query(
             "favorites", ["items", "0", "20", "want_url:1"],
         )
         _LOGGER.debug("favorites query raw: %r", res)
-        entries: list = []
-        if isinstance(res, dict):
-            for key in ("loop_loop", "favorites_loop"):
-                val = res.get(key)
-                if isinstance(val, list):
-                    entries = val
-                    break
         favs: list[dict] = []
-        for i, entry in enumerate(entries):
+        for i, entry in enumerate(self._first_loop(res)):
             if not isinstance(entry, dict):
                 continue
             is_audio = entry.get("isaudio") in (1, "1")
@@ -826,14 +856,8 @@ class NuvoBridge:
     async def _fetch_playlists_snapshot(self) -> dict:
         """Snapshot LMS saved playlists: [(playlist_id, name)]."""
         res = await self._lms_query("playlists", ["0", "20"])
-        entries: list = []
-        if isinstance(res, dict):
-            for key, val in res.items():
-                if key.endswith("_loop") and isinstance(val, list):
-                    entries = val
-                    break
         items: list[tuple[int, str]] = []
-        for i, entry in enumerate(entries):
+        for i, entry in enumerate(self._first_loop(res)):
             if not isinstance(entry, dict):
                 continue
             # LMS "playlists" query returns {'id': N, 'playlist': name}
@@ -849,26 +873,16 @@ class NuvoBridge:
             items = [(0, "(no saved playlists)")]
         return {"items": items, "desc": "Playlists"}
 
-    async def _open_queue_menu(self, zone: int | None) -> None:
+    async def _open_menu(self, zone: int | None, menuid: int) -> None:
+        """Fetch a fresh submenu snapshot from LMS and serve it to the pad."""
         if not self._lms_available():
             return
-        snap = await self._fetch_queue_snapshot()
+        snap = await self._menu_fetchers[menuid]()
         if zone is not None:
-            self._menus[(zone, MENU_QUEUE)] = snap
-        _LOGGER.info("Queue menu: %d items", len(snap["items"]))
+            self._menus[(zone, menuid)] = snap
+        _LOGGER.info("Menu %d: %d items", menuid, len(snap["items"]))
         await self._respond_menu_block(
-            zone, MENU_QUEUE, 0, 0, snap["items"], desc=snap["desc"],
-        )
-
-    async def _open_playlists_menu(self, zone: int | None) -> None:
-        if not self._lms_available():
-            return
-        snap = await self._fetch_playlists_snapshot()
-        if zone is not None:
-            self._menus[(zone, MENU_PLAYLISTS)] = snap
-        _LOGGER.info("Playlists menu: %d items", len(snap["items"]))
-        await self._respond_menu_block(
-            zone, MENU_PLAYLISTS, 0, 0, snap["items"], desc=snap["desc"],
+            zone, menuid, 0, 0, snap["items"], desc=snap["desc"],
         )
 
     async def _jump_queue(self, index: int) -> None:
@@ -901,29 +915,25 @@ class NuvoBridge:
         """Send the Z{z}MENU header + the requested block of items."""
         total = len(items)
         if total == 0:
-            first, block = 0, []
+            first = 0
         elif location == 1:  # last block
             first = max(0, total - MAX_BLOCK)
-            block = items[first:]
-        elif location == 2:  # block starting at itemindex
-            first = max(0, min(itemindex, total - 1))
-            block = items[first:first + MAX_BLOCK]
-        elif location == 3:  # block ending at itemindex
-            first = max(0, min(itemindex, total - 1) - MAX_BLOCK + 1)
-            block = items[first:first + MAX_BLOCK]
+        elif location in (2, 3):  # block starting/ending at itemindex
+            idx = max(0, min(itemindex, total - 1))
+            first = idx if location == 2 else max(0, idx - MAX_BLOCK + 1)
         else:  # location 0: first block
             first = 0
-            block = items[:MAX_BLOCK]
+        block = items[first:first + MAX_BLOCK]
 
         cmds = [
-            const.cmd_zone_menu(
+            cmd_zone_menu(
                 self._s, zone, menuid, 0, 0,
                 total, 0xFFFF, first, len(block), desc,
             ),
         ]
         for item_id, label in block:
             cmds.append(
-                const.cmd_zone_menuitem(self._s, zone, item_id, 1, 0, label)
+                cmd_zone_menuitem(self._s, zone, item_id, 1, 0, label)
             )
         await self._protocol.send_batch(cmds)
 

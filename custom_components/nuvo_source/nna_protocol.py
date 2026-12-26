@@ -57,6 +57,96 @@ def _to_int(s: str) -> int:
     return int(s)
 
 
+def _esc(s: str) -> str:
+    """Escape double-quotes and asterisks per spec §2.0 [1]."""
+    return s.replace('\\', '\\\\').replace('"', '\\"').replace('*', '\\*')
+
+
+# ── Command builders (Source → NNA) ──────────────────────────
+# All commands start with "*", end with CR [1]. They live here
+# (beside the parse side) so the whole wire format is in one module.
+
+def cmd_ping():
+    return "*PING"
+
+def cmd_snumbers(used: set[int] | frozenset[int]) -> str:
+    """Declare which of source numbers 1-6 this device uses [1].
+
+    Emits six comma-separated 0/1 slots, e.g. cmd_snumbers({1}) ->
+    "*SNUMBERS1,0,0,0,0,0".
+    """
+    slots = ",".join("1" if i in used else "0" for i in range(1, 7))
+    return f"*SNUMBERS{slots}"
+
+def cmd_sname(source: int, name: str):
+    """Set the source name (max 16 chars) [1]."""
+    return f'*S{source}NAME"{_esc(name)}"'
+
+def cmd_smenu(source: int, count: int):
+    """Declare top-level menu size (max 10) [1]."""
+    return f"*S{source}MENU{count}"
+
+def cmd_smenuitem(source: int, item_id: int, item_type: int,
+                  albumart_id: int, desc: str):
+    """Define a top-level menu item (max 40 char desc) [1]."""
+    return f'*S{source}MENUITEM{item_id},{item_type},{albumart_id},"{_esc(desc)}"'
+
+def cmd_dispinfo(source: int, duration_100ms: int, position_100ms: int, mode: int):
+    """Track status: duration/position in 10ths of seconds, play mode [1]."""
+    return f"*S{source}DISPINFO{duration_100ms},{position_100ms},{mode}"
+
+def cmd_displines(source: int, layout1: int, layout2: int, layout3: int,
+                  s1: str, s2: str, s3: str = "", s4: str = ""):
+    """Now-playing metadata for the control pad display [1]."""
+    return (
+        f'*S{source}DISPLINES{layout1},{layout2},{layout3},'
+        f'"{_esc(s1)}","{_esc(s2)}","{_esc(s3)}","{_esc(s4)}"'
+    )
+
+def cmd_sfavorites(source: int, count: int, *alts: int):
+    """Declare favorites (max 20) with alternate source sharing [1]."""
+    alts = ",".join(str(a) for a in alts[:6])
+    return f"*S{source}FAVORITES{count},{alts}"
+
+def cmd_sfavitem(source: int, item_id: int, item_type: int,
+                  albumart_id: int, desc: str):
+    """Define a favorite item [1]."""
+    return (
+        f'*S{source}FAVORITESITEM{item_id},{item_type},'
+        f'{albumart_id},"{_esc(desc)}"'
+    )
+
+def cmd_zone_menu(source: int, zone: int, menu_id: int, timeout: int,
+                  albumart_id: int, menu_size: int, sel_index: int,
+                  first_block: int, block_size: int, desc: str):
+    """Respond to a zone menu request [1]."""
+    return (
+        f'*S{source}Z{zone}MENU{menu_id},{timeout},{albumart_id},'
+        f'{menu_size},{sel_index},{first_block},{block_size},"{_esc(desc)}"'
+    )
+
+def cmd_zone_menuitem(source: int, zone: int, item_id: int, item_type: int,
+                      albumart_id: int, desc: str):
+    """A single item in a zone menu response [1]."""
+    return (
+        f'*S{source}Z{zone}MENUITEM{item_id},{item_type},'
+        f'{albumart_id},"{_esc(desc)}"'
+    )
+
+def cmd_zone_msg(source: int, zone: int, msg: str,
+                  importance: int = 0, dwell: int = 0):
+    """Send a text message to a zone (0 = all zones) [1]."""
+    return f'*S{source}Z{zone}MSG"{_esc(msg)}",{importance},{dwell}'
+
+def cmd_ver():
+    """Query NNA firmware/hardware version [1]."""
+    return "*VER"
+
+def cmd_disable_ping():
+    """Development only — disable 10-second ping requirement [1]."""
+    return "*_DISABLEPING"
+
+
 class NNAProtocol:
     """Manages the async serial connection to the NuvoNet Adapter."""
 

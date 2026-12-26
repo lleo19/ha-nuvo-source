@@ -1,8 +1,8 @@
 """Config flow for the Nuvo NuvoNet Source Bridge.
 
-VERSION 2 (plan §18): one entry = one NNA link (serial port) claiming
-one or more source numbers (1-6), each mapped to its own target
-media_player. Entry data:
+One entry = one NNA link (serial port) claiming one or more source
+numbers (1-6), each mapped to its own target media_player (plan §18).
+Entry data:
 
     {serial_port: str, sources: [{source_number, source_name, target_player}]}
 """
@@ -41,8 +41,51 @@ def _next_free_source_number(used: set[int]) -> int:
     return 1  # all six used — user must change one manually
 
 
+def _source_schema(default_num: int, default_name: str,
+                   default_player: str | None,
+                   extra: dict | None = None) -> vol.Schema:
+    """The single-source form, shared by setup and options flows."""
+    schema = {
+        vol.Required(CONF_SOURCE_NUMBER, default=default_num): vol.All(
+            vol.Coerce(int), vol.Range(min=1, max=6)
+        ),
+        # Length is enforced in _validate_source (truncate to 16)
+        vol.Required(CONF_SOURCE_NAME, default=default_name): (
+            selector.TextSelector()
+        ),
+        vol.Required(CONF_TARGET_PLAYER, default=default_player): (
+            selector.EntitySelector(
+                selector.EntitySelectorConfig(domain=[MP_DOMAIN])
+            )
+        ),
+    }
+    if extra:
+        schema.update(extra)
+    return vol.Schema(schema)
+
+
+def _validate_source(user_input: dict,
+                     taken: set[int]) -> tuple[dict | None, dict]:
+    """Validate a submitted source form; return (source, errors).
+
+    `taken` is the set of source numbers already in use (excluding the
+    one being edited, if any). Shared by both flows.
+    """
+    num = user_input[CONF_SOURCE_NUMBER]
+    if num in taken:
+        return None, {CONF_SOURCE_NUMBER: "duplicate_source_number"}
+    player = user_input[CONF_TARGET_PLAYER]
+    if not player:
+        return None, {CONF_TARGET_PLAYER: "required"}
+    name = str(user_input[CONF_SOURCE_NAME]).strip()[:16]
+    return {
+        CONF_SOURCE_NUMBER: num,
+        CONF_SOURCE_NAME: name or f"HA {num}",
+        CONF_TARGET_PLAYER: player,
+    }, {}
+
+
 class NuvoSourceConfigFlow(ConfigFlow, domain=DOMAIN):
-    VERSION = 2
 
     def __init__(self) -> None:
         super().__init__()
@@ -78,20 +121,11 @@ class NuvoSourceConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict = {}
 
         if user_input is not None:
-            num = user_input[CONF_SOURCE_NUMBER]
-            name = str(user_input[CONF_SOURCE_NAME]).strip()[:16]
-            player = user_input[CONF_TARGET_PLAYER]
-
-            if any(s[CONF_SOURCE_NUMBER] == num for s in self._sources):
-                errors[CONF_SOURCE_NUMBER] = "duplicate_source_number"
-            elif not player:
-                errors[CONF_TARGET_PLAYER] = "required"
-            else:
-                self._sources.append({
-                    CONF_SOURCE_NUMBER: num,
-                    CONF_SOURCE_NAME: name or f"HA {num}",
-                    CONF_TARGET_PLAYER: player,
-                })
+            src, errors = _validate_source(
+                user_input, {s[CONF_SOURCE_NUMBER] for s in self._sources}
+            )
+            if src:
+                self._sources.append(src)
                 if user_input.get("add_another"):
                     # Loop: form re-shown with next free source number
                     return await self.async_step_sources()
@@ -103,31 +137,19 @@ class NuvoSourceConfigFlow(ConfigFlow, domain=DOMAIN):
                     },
                 )
 
-        return self.async_show_form(
-            step_id="sources",
-            data_schema=self._sources_schema(),
-            errors=errors,
-        )
-
-    def _sources_schema(self) -> vol.Schema:
-        """Form for one source; defaults point at the next free slot."""
         num = _next_free_source_number(
             {s[CONF_SOURCE_NUMBER] for s in self._sources}
         )
-
-        return vol.Schema({
-            vol.Required(CONF_SOURCE_NUMBER, default=num): vol.All(
-                vol.Coerce(int), vol.Range(min=1, max=6)
+        return self.async_show_form(
+            step_id="sources",
+            data_schema=_source_schema(
+                num, f"HA {num}", None,
+                extra={
+                    vol.Optional("add_another", default=False): selector.BooleanSelector(),
+                },
             ),
-            # Length is enforced in the step handler (truncate to 16)
-            vol.Required(CONF_SOURCE_NAME, default=f"HA {num}"): (
-                selector.TextSelector()
-            ),
-            vol.Required(CONF_TARGET_PLAYER): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain=[MP_DOMAIN])
-            ),
-            vol.Optional("add_another", default=False): selector.BooleanSelector(),
-        })
+            errors=errors,
+        )
 
     @staticmethod
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
@@ -202,22 +224,17 @@ class NuvoSourceOptionsFlow(OptionsFlow):
         return idx if 0 <= idx < limit else None
 
     def _menu_schema(self) -> vol.Schema:
+        multi = len(self._sources) > 1
         opts: list[dict] = []
         for i, s in enumerate(self._sources):
-            opts.append({
-                "value": f"edit:{i}",
-                "label": (f"Source {s.get(CONF_SOURCE_NUMBER, '?')} — "
-                          f"{s.get(CONF_SOURCE_NAME, '?')} → "
-                          f"{s.get(CONF_TARGET_PLAYER, '?')}"),
-            })
-        if len(self._sources) > 1:
-            for i, s in enumerate(self._sources):
-                opts.append({
-                    "value": f"remove:{i}",
-                    "label": (f"Remove source "
-                              f"{s.get(CONF_SOURCE_NUMBER, '?')} — "
-                              f"{s.get(CONF_SOURCE_NAME, '?')}"),
-                })
+            num = s.get(CONF_SOURCE_NUMBER, "?")
+            name = s.get(CONF_SOURCE_NAME, "?")
+            opts.append({"value": f"edit:{i}",
+                         "label": (f"Source {num} — {name} → "
+                                   f"{s.get(CONF_TARGET_PLAYER, '?')}")})
+            if multi:
+                opts.append({"value": f"remove:{i}",
+                             "label": f"Remove source {num} — {name}"})
         opts.append({"value": "add", "label": "Add source"})
         opts.append({"value": "done", "label": "Done"})
         return vol.Schema({
@@ -234,21 +251,13 @@ class NuvoSourceOptionsFlow(OptionsFlow):
         errors: dict = {}
 
         if user_input is not None:
-            num = user_input[CONF_SOURCE_NUMBER]
-            name = str(user_input[CONF_SOURCE_NAME]).strip()[:16]
-            player = user_input[CONF_TARGET_PLAYER]
-
-            if any(i != self._edit_idx and s[CONF_SOURCE_NUMBER] == num
-                   for i, s in enumerate(self._sources)):
-                errors[CONF_SOURCE_NUMBER] = "duplicate_source_number"
-            elif not player:
-                errors[CONF_TARGET_PLAYER] = "required"
-            else:
-                src = {
-                    CONF_SOURCE_NUMBER: num,
-                    CONF_SOURCE_NAME: name or f"HA {num}",
-                    CONF_TARGET_PLAYER: player,
-                }
+            taken = {
+                s[CONF_SOURCE_NUMBER]
+                for i, s in enumerate(self._sources)
+                if i != self._edit_idx
+            }
+            src, errors = _validate_source(user_input, taken)
+            if src:
                 if self._edit_idx is None:
                     self._sources.append(src)
                 else:
@@ -271,18 +280,6 @@ class NuvoSourceOptionsFlow(OptionsFlow):
 
         return self.async_show_form(
             step_id="source",
-            data_schema=vol.Schema({
-                vol.Required(CONF_SOURCE_NUMBER, default=num): vol.All(
-                    vol.Coerce(int), vol.Range(min=1, max=6)
-                ),
-                vol.Required(CONF_SOURCE_NAME, default=name): (
-                    selector.TextSelector()
-                ),
-                vol.Required(CONF_TARGET_PLAYER, default=player): (
-                    selector.EntitySelector(
-                        selector.EntitySelectorConfig(domain=[MP_DOMAIN])
-                    )
-                ),
-            }),
+            data_schema=_source_schema(num, name, player),
             errors=errors,
         )

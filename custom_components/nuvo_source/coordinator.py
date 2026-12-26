@@ -9,17 +9,24 @@ link (not once per source).
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 
 from homeassistant.core import HomeAssistant
 
-from . import const
 from .bridge import NuvoBridge
 from .const import (
     CONF_SOURCE_NAME,
     CONF_SOURCE_NUMBER,
     CONF_TARGET_PLAYER,
 )
-from .nna_protocol import NNAEvent, NNAProtocol
+from .nna_protocol import (
+    NNAEvent,
+    NNAProtocol,
+    cmd_ping,
+    cmd_snumbers,
+    cmd_ver,
+    cmd_zone_msg,
+)
 from .sensor import NuvoStatus
 
 _LOGGER = logging.getLogger(__name__)
@@ -50,6 +57,17 @@ class LinkCoordinator:
                 source_name=src.get(CONF_SOURCE_NAME, "Home Assistant"),
                 status=status,
             )
+        # NNA event dispatch table (event type → handler)
+        self._event_handlers: dict[str, Callable] = {
+            "ping": self._event_ping,
+            "restart": self._event_restart,
+            "fwupdate": self._event_fwupdate,
+            "version": self._event_version,
+            "button": self._event_source,
+            "menu_req": self._event_source,
+            "menu_active": self._event_source,
+            "favorite": self._event_source,
+        }
 
     @property
     def source_numbers(self) -> list[int]:
@@ -71,7 +89,7 @@ class LinkCoordinator:
             await self._bridges[num].start()
         # Ask for the NNA firmware version (fills the firmware sensor)
         try:
-            await self._protocol.send(const.cmd_ver())
+            await self._protocol.send(cmd_ver())
         except Exception:
             _LOGGER.debug("Could not query NNA version", exc_info=True)
 
@@ -79,48 +97,50 @@ class LinkCoordinator:
         """Full re-identification: SNUMBERS once, then each source."""
         nums = self.source_numbers
         _LOGGER.info("Identifying sources %s to NNA", nums)
-        await self._protocol.send(const.cmd_snumbers(set(nums)))
+        await self._protocol.send(cmd_snumbers(set(nums)))
         for num in nums:
             await self._bridges[num].identify()
 
     async def handle_nna_event(self, event: NNAEvent) -> None:
         """Single entry point for all protocol events (plan §18.3)."""
-        t = event.type
+        handler = self._event_handlers.get(event.type)
+        if handler is None:
+            _LOGGER.debug("Ignoring NNA event type %r: %s", event.type, event.raw)
+            return
+        await handler(event)
 
-        if t == "ping":
-            # Exactly one *PING per link, regardless of source count
-            await self._protocol.send(const.cmd_ping())
+    async def _event_ping(self, event: NNAEvent) -> None:
+        # Exactly one *PING per link, regardless of source count
+        await self._protocol.send(cmd_ping())
 
-        elif t == "restart":
-            await self.identify_all()
+    async def _event_restart(self, event: NNAEvent) -> None:
+        await self.identify_all()
 
-        elif t == "fwupdate":
-            _LOGGER.info("NNA firmware update in progress")
+    async def _event_fwupdate(self, event: NNAEvent) -> None:
+        _LOGGER.info("NNA firmware update in progress")
 
-        elif t == "version":
-            payload = event.data.get("payload", "")
-            _LOGGER.info("NNA version: %s", payload)
-            self._status.set_firmware(payload)
+    async def _event_version(self, event: NNAEvent) -> None:
+        payload = event.data.get("payload", "")
+        _LOGGER.info("NNA version: %s", payload)
+        self._status.set_firmware(payload)
 
-        elif t in ("button", "menu_req", "menu_active", "favorite"):
-            bridge = self._bridges.get(event.source) if event.source else None
-            if bridge is None:
-                _LOGGER.warning(
-                    "Dropping %s event for unknown source %s (we bridge %s): %s",
-                    t, event.source, self.source_numbers, event.raw,
-                )
-                return
-            await bridge.handle_nna_event(event)
-
-        else:
-            _LOGGER.debug("Ignoring NNA event type %r: %s", t, event.raw)
+    async def _event_source(self, event: NNAEvent) -> None:
+        """Route a per-source event to the bridge bound to its source."""
+        bridge = self._bridges.get(event.source) if event.source else None
+        if bridge is None:
+            _LOGGER.warning(
+                "Dropping %s event for unknown source %s (we bridge %s): %s",
+                event.type, event.source, self.source_numbers, event.raw,
+            )
+            return
+        await bridge.handle_nna_event(event)
 
     async def send_zone_msg(self, zone: int, message: str,
                             importance: int = 0) -> None:
         """Send a zone MSG command (any bound source number works)."""
         src = self.source_numbers[0]
         await self._protocol.send(
-            const.cmd_zone_msg(src, zone, message, importance)
+            cmd_zone_msg(src, zone, message, importance)
         )
 
     async def stop(self) -> None:
