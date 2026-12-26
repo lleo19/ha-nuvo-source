@@ -1,24 +1,38 @@
 # Nuvo NuvoNet Source Bridge
 
-A Home Assistant custom integration that connects **Nuvo NuvoNet** whole-home
-audio systems (NuvoNet Adapter + keypads) to Home Assistant media players.
+A Home Assistant custom integration that connects **Nuvo Grand Concerto and Essentia G**
+whole-home audio systems equipped with a NuvoNet adapter (NV-NNA or NV-MP) to third-party
+Home Assistant media players, to share media metadata and bridge keypad buttons presses and menus.
 
-One config entry = one NNA serial link. The link can claim **multiple Nuvo
-source numbers (1–6)**, each mapped to its own Home Assistant `media_player`
-target — so a single adapter can bridge, for example, a Squeezebox-fed zone
-*and* a Chromecast-fed zone through the same cable.
+The NuvoNet Adapter (NV-NNA or NV-MP) enables Nuvo Grand Concerto and Essentia G systems to 
+seamlessly integrate the keypads with third-party media players. They expose a serial port
+and use the "Source Communication Protocol" to translate between the NuvoNet proprietary RS-485 bus
+and RS-232 serial port.
+
+The **NuVo Grand Concerto – Essentia E6G** whole-home audio system can be integrated
+into Home Assistant using the **Nuvo multi-zone amplifier (serial)**, an excellent
+custom integration created by Sprocket-9, also available in HACS/Marketplace. 
+The **Nuvo NuvoNet Source Bridge** custom integration in most cases is used along the component created 
+by Sprocket-9, but it is not dependent on it, and it does not replace it.
+
+It is assumed that a Nuvo Grand Concerto or Essentia G system, the NuvoNet adapter, and any third-party
+audio systems, such as the Lyrion Music Server and its supported players, Music Assistant, Chromecast dongle,
+or a standalone Spotify integration are all set up and functioning. The NuvoNet adapter must be configured
+using the Nuvo Configurator software, with at least 1 or more, up to 6, sources configured as NuvoNet sources.
+The serial port of the NuvoNet adapter must connected to Home Assistant directly or with a serial-to-ethernet
+software or hardware device.
 
 ## How it works
 
 ```
-Nuvo keypad ──NuvoNet protocol──> NNA adapter ──serial──> Home Assistant
-   buttons/menus/favorites                                │
-                                                            ▼
-                                              media_player services
-                                              (play/pause/next/prev,
-                                               shuffle, repeat, play_media)
-                                                            │
-HA player state changes ──> DISPINFO / DISPLINES ──> keypad display
+Nuvo Grand Concerto keypad <──NuvoNet protocol──> NNA adapter <──serial──> Home Assistant
+  buttons/menus/favorites                                                  │
+                                                                           ▼
+                                                                   media_player services
+                                                                  (play/pause/next/prev,
+                                                                shuffle, repeat, play_media)
+                                                                           │
+keypad display <─────────── DISPINFO / DISPLINES <────────────── HA player state changes
 ```
 
 - **Keypad → HA:** button presses, menu selections and favorite picks are
@@ -28,9 +42,7 @@ HA player state changes ──> DISPINFO / DISPLINES ──> keypad display
   and play-state to the Nuvo keypad display in real time.
 - **Capability-aware menus:** menu items (Queue / Shuffle / Repeat / Playlists)
   are offered only when the selected target player actually supports them.
-  Unsupported functions are *not shown* — never a dead menu entry, never an
-  error popup.
-
+  
 ## Features
 
 - **Multisource:** one NNA link, up to six source numbers, each with its own
