@@ -16,7 +16,7 @@ The **Nuvo NuvoNet Source Bridge** custom integration in most cases is used alon
 by Sprocket-9, but it is not dependent on it, and it does not replace it.
 
 It is assumed that a Nuvo Grand Concerto or Essentia G system, the NuvoNet adapter, and any third-party
-audio systems, such as the Lyrion Music Server and its supported players, Music Assistant, Chromecast dongle,
+audio systems, for example the Lyrion Music Server (recommended) and its supported players, Music Assistant, Chromecast dongle,
 or a standalone Spotify integration are all set up and functioning. The NuvoNet adapter must be configured
 using the Nuvo Configurator software, with at least 1 or more, up to 6, sources configured as NuvoNet sources.
 The serial port of the NuvoNet adapter must connected to Home Assistant directly or with a serial-to-ethernet
@@ -24,10 +24,10 @@ software or hardware device.
 
 ## How it works
 The **Nuvo NuvoNet Source Bridge** is a stateless bridge which listens to messages and updates on the NuvoNet bus
-and to the subscribed Home Assistant media_player device and translates two-way between these.
+and to the subscribed Home Assistant media_player device, and translates two-way between these.
 
 ```
-Nuvo Grand Concerto keypad <──NuvoNet protocol──> NNA adapter <──serial──> Home Assistant
+Nuvo Grand Concerto keypad <──NuvoNet protocol──> NNA adapter <──serial──> Home Assistant(HA)
   buttons/menus/favorites                                                  │
                                                                            ▼
                                                                    media_player services
@@ -63,7 +63,7 @@ keypad display <─────────── DISPINFO / DISPLINES <──�
   replacement) from the UI — no delete/re-add, no storage surgery
 
 The Nuvo NuvoNet Source Bridge **does NOT**:
-   - Control zones, volume, or mute (this is done by component from sprocket-9)
+   - Control zones, volume, or mute (this is done by the component from sprocket-9)
    - Create a new MediaPlayer entity (the linked media_player device already exists in Home Assistant)
    - Implement an audio output
 
