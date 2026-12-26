@@ -11,9 +11,9 @@ and RS-232 serial port.
 
 The **NuVo Grand Concerto / Essentia E6G** whole-home audio systems can be integrated
 into Home Assistant using the **Nuvo multi-zone amplifier (serial)**, an excellent
-custom integration created by Sprocket-9, also available in HACS/Marketplace. 
+custom integration created by @sprocket-9, also available in HACS/Marketplace. 
 The **Nuvo NuvoNet Source Bridge** custom integration in most cases is used along the component created 
-by Sprocket-9, but it is not dependent on it, and it does not replace it.
+by @sprocket-9, but it is not dependent on it, and it does not replace it.
 
 It is assumed that a Nuvo Grand Concerto or Essentia G system, the NuvoNet adapter, and any third-party
 audio systems, for example the Lyrion Music Server (recommended) and its supported players, Music Assistant, Chromecast dongle,
